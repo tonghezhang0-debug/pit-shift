@@ -1,6 +1,7 @@
 "use client";
 import React, {useEffect, useState} from "react";
 import {Icon, request} from "./ui";
+import {track} from "../lib/analytics.ts";
 
 type Row = {rank: number; name: string; score: number; you: boolean};
 type Board = {scope: "today"; day: string; rows: Row[]; me: {rank: number; name: string; score: number} | null};
@@ -69,6 +70,7 @@ export function ScorePost({day}: {day: string}) {
       // A player with no name sends the name with the score; the server claims it in the same request.
       const result = await request<{board: Board}>("score/submit", profile?.name ? {day} : {day, name});
       setPosted(result.board);
+      track("score_posted");
       setProfile(p => ({name: p?.name ?? name.trim(), nextNameChangeAt: p?.nextNameChangeAt ?? null}));
       saveName(name.trim());
     } catch (e) {

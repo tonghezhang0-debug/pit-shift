@@ -1,0 +1,25 @@
+{
+	// Analytics Worker for Brownout. Separate from the game Worker (../wrangler.jsonc) and uses its own D1 database.
+	// Only accepts POST from playbrownout.com and counts named events. See README.md.
+	"name": "brownout-analytics",
+	"main": "./src/index.ts",
+	"compatibility_date": "2026-05-15",
+	"workers_dev": false,
+	"routes": [
+		{
+			"pattern": "analytics.playbrownout.com",
+			"custom_domain": true
+		}
+	],
+	"d1_databases": [
+		{
+			// The Worker reads this binding as env.DB.
+			"binding": "DB",
+			"database_name": "brownout-analytics",
+			// Replace with the ID printed by `wrangler d1 create brownout-analytics`. The ID is not a secret.
+			"database_id": "07b047b9-1d28-4d7c-9a15-c55967dbfe2c",
+			// Migrations are plain SQL files, applied in order by `wrangler d1 migrations apply`.
+			"migrations_dir": "migrations"
+		}
+	]
+}

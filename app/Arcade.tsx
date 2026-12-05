@@ -12,6 +12,7 @@ import {Leaderboard,ScorePost} from "./Leaderboard";
 import {SiteFooter} from "./SiteFooter";
 import {playCue,startDrive,stopDrive,type AudioState} from "./sound";
 import {locateRobot,METERS_PER_POINT,venues} from "../lib/circuit.ts";
+import {track,tierEvent} from "../lib/analytics.ts";
 type AnswerResponse = {
   suggestions?: string[];
   state: Game;
@@ -42,7 +43,7 @@ export default function Arcade(){
  const driveWasActive=useRef(false);
  // Read the saved sound preference after mount; reading localStorage during render would mismatch server HTML.
  // eslint-disable-next-line react-hooks/set-state-in-effect
- useEffect(()=>{request<{day: string}>("today").then(v=>setDay(v.day)).catch(()=>{});if(location.hash==="#workshop")location.replace("/developer");try{setSound(localStorage.getItem("pit-sound")!=="0")}catch{}},[]);
+ useEffect(()=>{track("visit");request<{day: string}>("today").then(v=>setDay(v.day)).catch(()=>{});if(location.hash==="#workshop")location.replace("/developer");try{setSound(localStorage.getItem("pit-sound")!=="0")}catch{}},[]);
  useEffect(()=>{const interval=setInterval(()=>setDay(dayOf()),30000);return()=>clearInterval(interval)},[]);
  useEffect(()=>{const close=(e: KeyboardEvent)=>{if(e.key==="Escape"&&menu){setMenu(false);menuButton.current?.focus()}};window.addEventListener("keydown",close);return()=>window.removeEventListener("keydown",close)},[menu]);
  useEffect(()=>{
@@ -50,7 +51,7 @@ export default function Arcade(){
    else{stopDrive(audio);if(driveWasActive.current&&screen==="reveal")playCue(audio,sound,"arrival",reveal?.tier);driveWasActive.current=false}
  },[driving,sound,screen,reveal?.tier]);
  useEffect(()=>()=>{stopDrive(audio);const ctx=audio.current?.ctx;audio.current=null;ctx?.close().catch(()=>{})},[]);
- function go(s: string){setSuggestions([]);screenTo(s);setMenu(false);setError("");setPass(false);setShareMsg("");if(s==="archive")setArchiveDate(moveDay(day,-1))}
+ function go(s: string){setSuggestions([]);screenTo(s);setMenu(false);setError("");setPass(false);setShareMsg("");if(s==="guide")track("guide_opened");if(s==="archive"){track("archive_opened");setArchiveDate(moveDay(day,-1))}}
  function advanceRound(){setReveal(null);go(game?.current?"round":"results");if(game?.current)focusAnswer()}
  useEffect(()=>{
    if(screen!=="reveal"||!reveal)return;
@@ -73,6 +74,7 @@ export default function Arcade(){
      const attempt=kind==="replay"?crypto.randomUUID():undefined;
      const g: Game=kind==="practice"?{day,count:1,version:0,total:0,results:[],current:{category:practice.category,prompt:practice.prompt}}:await request<Game>("start",{day:d,replayId:attempt});
      setDriving(false);
+     track(kind==="practice"?"practice_started":kind==="replay"?"replay_started":kind==="archive"?"archive_started":"game_started");
      const enterGame=()=>{
        setRunId(n=>n+1);setReplayId(attempt);
        setGame(g);setSource(kind);setReveal(null);setGuess("");
@@ -97,26 +99,30 @@ export default function Arcade(){
      let next: Game;
      if(source==="practice"){
        const {answer,suggestions:matches}: MatchResult=passing?{}:matchAnswer(practice.answers,answerText);
-       if(matches){setSelectedSuggestion(0);setSuggestions(matches);focusAnswer();playCue(audio,sound,"hint");return}
+       if(matches){track("suggestion_shown");setSelectedSuggestion(0);setSuggestions(matches);focusAnswer();playCue(audio,sound,"hint");return}
        if(!answer&&!passing)throw Error("Try another tool, or pass to see an example.");
        const tier=answer?.tier??-1;
        const row={...game.current,name:answer?.name??"Passed",tier,points:tier<0?0:TIERS[tier].points,answers:practice.answers};
        next={...game,results:[row],version:1,current:null,total:row.points};
      }else{
        const response=await request<AnswerResponse>("answer",{day:game.day,replayId,version:game.version,prompt:game.current.prompt,answer:answerText,pass:passing});
-       if(response.suggestions){setSelectedSuggestion(0);setSuggestions(response.suggestions);focusAnswer();playCue(audio,sound,"hint");return}
+       if(response.suggestions){track("suggestion_shown");setSelectedSuggestion(0);setSuggestions(response.suggestions);focusAnswer();playCue(audio,sound,"hint");return}
        next=response.state;
        if(response.promptChanged){
          setGame(next);setGuess("");setError("This prompt was updated. Try an answer to the new question.");focusAnswer();playCue(audio,sound,"error");return
        }
      }
+     const roundTier=next.results.at(-1)?.tier??-1;
+     track(passing?"round_passed":"round_answered");
+     const roundTierEvent=tierEvent(roundTier);if(roundTierEvent)track(roundTierEvent);
+     if(!next.current)track(source==="practice"?"practice_completed":"game_completed");
      setGame(next);setReveal(next.results.at(-1) ?? null);setGuess("");go("reveal");if(courseTop.current&&courseTop.current.getBoundingClientRect().top < -40)courseTop.current.scrollIntoView({block:"start",behavior:"instant"});playCue(audio,sound,passing?"pass":"reveal",next.results.at(-1)?.tier)
-   }catch(e){setError((e as Error).message);playCue(audio,sound,"error");if(!passing)focusAnswer(true)}finally{setBusy(false)}
+   }catch(e){setError((e as Error).message);playCue(audio,sound,"error");if(!passing){track("answer_rejected");focusAnswer(true)}}finally{setBusy(false)}
  }
- async function share(){if(!game)return;const s=(source==="replay"?"Brownout replay · ":"Brownout · ")+game.day+"\n"+game.results.map(r=>r.tier<0?"⬛":["⬜","🟩","🟦","🟪","🟨"][r.tier]).join("")+"  "+game.total+"/"+game.count*100+" pts · "+(game.total*METERS_PER_POINT).toLocaleString("en-US")+" m";try{await navigator.clipboard.writeText(s);setShareMsg("Scorecard copied")}catch{setShareMsg(s)}}
+ async function share(){if(!game)return;track("scorecard_copied");const s=(source==="replay"?"Brownout replay · ":"Brownout · ")+game.day+"\n"+game.results.map(r=>r.tier<0?"⬛":["⬜","🟩","🟦","🟪","🟨"][r.tier]).join("")+"  "+game.total+"/"+game.count*100+" pts · "+(game.total*METERS_PER_POINT).toLocaleString("en-US")+" m";try{await navigator.clipboard.writeText(s);setShareMsg("Scorecard copied")}catch{setShareMsg(s)}}
  const playing=["round","reveal","results"].includes(screen)&&!!game,matchDay=playing?game.day:day,id=pad(matchNumber(matchDay)),index=game?Math.min(game.version+(screen==="round"?1:0),game.count):0;
  return <><main className={"venue "+(playing?"playingVenue":screen==="home"?"homeVenue":"")}><section className="cabinet" aria-label="Brownout robotics arcade"><header className="scoreboard">
- <button ref={menuButton} className="menuKey" aria-label="Game menu" aria-expanded={menu} onClick={()=>setMenu(!menu)}><span className="menuGlyph" aria-hidden="true"><i/><i/><i/></span></button><div className="scoreBrand"><TitleMark compact/></div><div className="matchDate"><span>{playing&&source==="practice"?"Practice field":playing&&source==="replay"?"Replay #"+id:"Match day #"+id}</span><b>{displayDate(matchDay)}</b></div><div className="dashLights" aria-label={playing?game.version+" prompts completed":"Five prompts"}>{[0,1,2,3,4].map(i=><i key={i} className={playing&&i<game.version?"lit":""}/>)}</div>{playing&&<div className="matchScore"><small>Score</small><strong>{game.total}</strong></div>}<button className="headerArchive" onClick={()=>go("archive")}><Icon name="calendar" size={15}/><span>Match archive</span></button><button className="audioKey" title={sound?"Mute sound":"Enable sound"} aria-label={sound?"Mute sound":"Enable sound"} aria-pressed={sound} onClick={()=>{const v=!sound;setSound(v);try{localStorage.setItem("pit-sound",v?"1":"0")}catch{}playCue(audio,v,"toggle")}}><Icon name={sound?"volume":"mute"} size={21}/></button>
+ <button ref={menuButton} className="menuKey" aria-label="Game menu" aria-expanded={menu} onClick={()=>setMenu(!menu)}><span className="menuGlyph" aria-hidden="true"><i/><i/><i/></span></button><div className="scoreBrand"><TitleMark compact/></div><div className="matchDate"><span>{playing&&source==="practice"?"Practice field":playing&&source==="replay"?"Replay #"+id:"Match day #"+id}</span><b>{displayDate(matchDay)}</b></div><div className="dashLights" aria-label={playing?game.version+" prompts completed":"Five prompts"}>{[0,1,2,3,4].map(i=><i key={i} className={playing&&i<game.version?"lit":""}/>)}</div>{playing&&<div className="matchScore"><small>Score</small><strong>{game.total}</strong></div>}<button className="headerArchive" onClick={()=>go("archive")}><Icon name="calendar" size={15}/><span>Match archive</span></button><button className="audioKey" title={sound?"Mute sound":"Enable sound"} aria-label={sound?"Mute sound":"Enable sound"} aria-pressed={sound} onClick={()=>{const v=!sound;track(v?"sound_on":"sound_off");setSound(v);try{localStorage.setItem("pit-sound",v?"1":"0")}catch{}playCue(audio,v,"toggle")}}><Icon name={sound?"volume":"mute"} size={21}/></button>
  {menu&&<div className="cabMenu">{[["home","Title screen"],["guide","How to play"],["archive","Match archive"]].map(([s,n])=><button key={s} onClick={()=>go(s)}>{n}</button>)}<a href="/developer">Developer desk</a></div>}</header>
  <div ref={courseTop} className={"fieldScreen "+(screen==="home"?"homeCircuit":playing?"activeCircuit":"innerScreen")}>
  {screen==="home"?<><CircuitTitle busy={busy} error={error} play={()=>start()} practice={()=>start(day,"practice")} guide={()=>go("guide")}/><Leaderboard/></>:
