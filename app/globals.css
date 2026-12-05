@@ -246,7 +246,7 @@ button[aria-busy="true"]::before {
 .circuitPlay, .circuitPractice { min-height: 48px; padding: 12px 20px; }
 
 /* Logo: the battery mark beside the stencil wordmark. */
-.titleMark { display: flex; align-items: center; gap: 14px; margin: 0 0 var(--ps-space-5); padding-top: 10px; color: var(--ps-ink); }
+.titleMark { display: flex; align-items: center; gap: 14px; margin: 0 0 var(--ps-space-5); color: var(--ps-ink); }
 .titleMarkBot { flex: none; display: block; width: auto; height: 88px; image-rendering: auto; user-select: none; }
 .titleMarkName { color: var(--ps-ink); font: 700 clamp(56px, 6vw, 80px)/.9 var(--ps-stencil); letter-spacing: .01em; white-space: nowrap; }
 .titleMarkCompact { margin: 0; gap: 10px; }
@@ -564,6 +564,7 @@ body:has(.playingVenue) { min-height: 0; }
   .lockCard { padding: 22px; }
   .deskForm fieldset { padding: 18px; }
   .venueFoot { flex-direction: column; align-items: flex-start; padding-inline: 16px; }
+  .titleMark {padding-top: 10px;}
 }
 
 @media (prefers-reduced-motion: reduce) {

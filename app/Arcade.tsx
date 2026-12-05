@@ -32,7 +32,7 @@ const moveDay=(day: string, n: number)=>new Date(Date.parse(day+"T12:00:00Z")+n*
 const matchNumber=(day: string)=>Math.max(1,Math.round((Date.parse(day)-Date.parse("2026-10-21"))/86400000)+1);
 const instructions=[["Choose your answer","Name a tool, mechanism, team, or game that fits the prompt."],["Lock it in","Submit one accepted answer per round. An answer outside the bank can be retried, or you can pass."],["Drive to Einstein","Every point drives your team another 10 meters. Rarer answers cover more ground. After five rounds, share your scorecard."]];
 export default function Arcade(){
- const [day,setDay]=useState(dayOf),[screen,screenTo]=useState("home"),[source,setSource]=useState("daily"),[game,setGame]=useState<Game|null>(null),[reveal,setReveal]=useState<ScoreRow|null>(null),[guess,setGuess]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[menu,setMenu]=useState(false),[sound,setSound]=useState(false),[archiveDate,setArchiveDate]=useState(""),[pass,setPass]=useState(false),[shareMsg,setShareMsg]=useState("");
+ const [day,setDay]=useState(dayOf),[screen,screenTo]=useState("home"),[source,setSource]=useState("daily"),[game,setGame]=useState<Game|null>(null),[reveal,setReveal]=useState<ScoreRow|null>(null),[guess,setGuess]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[menu,setMenu]=useState(false),[sound,setSound]=useState(true),[archiveDate,setArchiveDate]=useState(""),[pass,setPass]=useState(false),[shareMsg,setShareMsg]=useState("");
  const [replayId,setReplayId]=useState<string|undefined>(undefined);
  const [runId,setRunId]=useState(0);
  const [driving,setDriving]=useState(false);
@@ -42,7 +42,7 @@ export default function Arcade(){
  const driveWasActive=useRef(false);
  // Read the saved sound preference after mount; reading localStorage during render would mismatch server HTML.
  // eslint-disable-next-line react-hooks/set-state-in-effect
- useEffect(()=>{request<{day: string}>("today").then(v=>setDay(v.day)).catch(()=>{});if(location.hash==="#workshop")location.replace("/developer");try{setSound(localStorage.getItem("pit-sound")==="1")}catch{}},[]);
+ useEffect(()=>{request<{day: string}>("today").then(v=>setDay(v.day)).catch(()=>{});if(location.hash==="#workshop")location.replace("/developer");try{setSound(localStorage.getItem("pit-sound")!=="0")}catch{}},[]);
  useEffect(()=>{const interval=setInterval(()=>setDay(dayOf()),30000);return()=>clearInterval(interval)},[]);
  useEffect(()=>{const close=(e: KeyboardEvent)=>{if(e.key==="Escape"&&menu){setMenu(false);menuButton.current?.focus()}};window.addEventListener("keydown",close);return()=>window.removeEventListener("keydown",close)},[menu]);
  useEffect(()=>{
