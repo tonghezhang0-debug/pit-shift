@@ -18,6 +18,12 @@ export async function logRejection(db: D1Database, q: Question, guess: unknown, 
   }
 }
 
+// Every logged guess in every status, most attempted first.
+export async function allRejections(db: D1Database) {
+  return (await db.prepare(`SELECT id,prompt,category,guess,attempts,last_seen AS lastSeen,day,slot,status,canonical,tier
+    FROM answer_reviews ORDER BY attempts DESC,last_seen DESC,id DESC`).all<Omit<ReviewRow,"last_seen"> & {lastSeen:number}>()).results;
+}
+
 export async function approvedFor(db: D1Database, prompt: string) {
   return (await db.prepare(`SELECT guess,canonical,tier FROM answer_reviews
     WHERE prompt=? AND status='approved' ORDER BY id`).bind(prompt).all<ReviewedAnswer>()).results;

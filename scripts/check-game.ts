@@ -224,7 +224,7 @@ assert.deepEqual(migrated.prepare("SELECT player_id,day,league,score,created_at 
   [["old","2026-12-28","all",135,7],["older","2026-12-27","all",60,3]]);
 const sqlite: any=new DatabaseSync(":memory:");
 for(const f of fs.readdirSync("drizzle").filter(x=>x.endsWith(".sql")).sort())sqlite.exec(fs.readFileSync("drizzle/"+f,"utf8"));
-const DB={prepare(sql: string){const s=sqlite.prepare(sql);return {bind(...p: any[]){return {first:async()=>s.get(...p),all:async()=>({results:s.all(...p)}),run:async()=>({meta:{changes:s.run(...p).changes}})}}}},async batch(statements: any[]){return Promise.all(statements.map((s: any)=>s.run()))}};
+const DB={prepare(sql: string){const s=sqlite.prepare(sql);const bind=(...p: any[])=>({first:async()=>s.get(...p),all:async()=>({results:s.all(...p)}),run:async()=>({meta:{changes:s.run(...p).changes}})});return {bind,...bind()}},async batch(statements: any[]){return Promise.all(statements.map((s: any)=>s.run()))}};
 const env={DB: DB as any,PIT_DEVELOPER_PASSCODE:crypto.randomUUID()};
 const jar=new Map<string,string>();
 async function call(p: string,body?: any,other: Map<string,string>=jar): Promise<[number,any]>{const headers={"content-type":"application/json",cookie:[...other].map(([k,v])=>k+"="+v).join("; ")};const r=await api(new Request("https://example.invalid/api/"+p,{method:body?"POST":"GET",headers,body:body?JSON.stringify(body):undefined}),env);const pair=r.headers.get("set-cookie")?.split(";")[0];if(pair){const split=pair.indexOf("=");other.set(pair.slice(0,split),pair.slice(split+1))}return [r.status,await r.json()]}
@@ -298,6 +298,16 @@ assert.equal((await call("editor/save",{...scheduled,revision:1,publish:true}))[
 assert.equal((await call("editor/save",{...scheduled,revision:1}))[0],409);
 assert.equal((await call("start",{day:tomorrow}))[0],400);
 assert.equal((await call("editor/save",{day:today,slot:0,draft:seed[0],revision:0,publish:true}))[0],200);
+{
+  // Public callers get prompts only; answers need the passcode in the Authorization header or a desk session.
+  const questions=async(query="",headers: Record<string,string>={}): Promise<[number,any]>=>{const r=await api(new Request("https://example.invalid/api/questions"+query,{headers}),env);return [r.status,await r.json()];};
+  const [status,body]=await questions();assert.equal(status,200);assert.equal(body.day,today);assert.equal(body.count,5);assert.equal(body.questions.length,5);assert.equal(body.questions[0].prompt,seed[0].prompt);assert.deepEqual(Object.keys(body.questions[0]).sort(),["category","prompt","slot"]);const text=JSON.stringify(body);assert(!text.includes("answers")&&!text.includes("aliases")&&!text.includes("Phillips"));
+  const [okStatus,full]=await questions("",{authorization:"Bearer "+env.PIT_DEVELOPER_PASSCODE});assert.equal(okStatus,200);assert.equal(full.questions.length,5);assert(full.questions.every((q: any)=>Array.isArray(q.answers)&&q.answers.length>0));assert(full.questions[0].answers.some((a: any)=>a.name.includes("Phillips")));
+  assert.equal((await questions("",{authorization:"Bearer wrong"}))[0],403);
+  assert.equal((await questions("",{authorization:"Basic "+env.PIT_DEVELOPER_PASSCODE}))[0],400);
+  assert.equal((await questions("?passcode="+env.PIT_DEVELOPER_PASSCODE))[0],400);
+  const [,session]=await call("questions");assert(session.questions.every((q: any)=>Array.isArray(q.answers)),"A signed-in desk session also sees answers.");
+}
 const [,start]=await call("start",{day:today});assert.equal(start.count,5);assert(!JSON.stringify(start).includes("Phillips"));
 assert.equal((await call("answer",{day:today,version:0,answer:"banana"}))[0],422);
 
@@ -355,6 +365,29 @@ await call("practice",{pass:true,answer:"skip this"});
 await call("practice",{answer:" "});
 await call("answer",{day:today,version:0,answer:"phillps bit"});
 assert.equal((await call(reviewPath))[1].total,beforeSkip);
+{
+  // The read-only list has every status in one reply, with the same passcode rules as the questions API.
+  const rejected=async(query="",headers: Record<string,string>={},method="GET"): Promise<[number,any]>=>{const r=await api(new Request("https://example.invalid/api/rejected-answers"+query,{method,headers,body:method==="POST"?"{}":undefined}),env);return [r.status,await r.json()];};
+  const bearer={authorization:"Bearer "+env.PIT_DEVELOPER_PASSCODE};
+  const [denied,nothing]=await rejected();assert.equal(denied,403);assert.deepEqual(Object.keys(nothing),["error"]);
+  assert.equal((await rejected("",{authorization:"Bearer wrong"}))[0],403);
+  assert.equal((await rejected("",{authorization:"Basic "+env.PIT_DEVELOPER_PASSCODE}))[0],400);
+  assert.equal((await rejected("?passcode="+env.PIT_DEVELOPER_PASSCODE,bearer))[0],400);
+  assert.equal((await rejected("",{...bearer,"content-type":"application/json"},"POST"))[0],404);
+  const insert=sqlite.prepare("INSERT INTO answer_reviews(prompt,category,guess,last_seen,day,slot,status) VALUES('List test','Pit crew',?,1,?,0,?)");
+  for(let i=0;i<25;i++)insert.run("list guess "+i,today,i?"pending":"dismissed");
+  const [ok,list]=await rejected("",bearer);
+  assert.equal(ok,200);
+  assert.equal(list.count,sqlite.prepare("SELECT count(*) n FROM answer_reviews").get().n);
+  assert.equal(list.answers.length,list.count);assert(list.count>20,"The list is not paged.");
+  assert.deepEqual([...new Set(list.answers.map((a: any)=>a.status))].sort(),["approved","dismissed","pending"]);
+  assert.deepEqual(Object.keys(list.answers[0]).sort(),["attempts","canonical","category","day","guess","id","lastSeen","prompt","slot","status","tier"]);
+  assert(list.answers.every((a: any,i: number)=>!i||list.answers[i-1].attempts>=a.attempts));
+  assert.equal(list.answers.find((a: any)=>a.guess==="special cross tool").canonical,"Phillips bit");
+  assert.deepEqual((await call("rejected-answers"))[1],list,"A signed-in desk session gets the same list.");
+  sqlite.prepare("DELETE FROM answer_reviews WHERE prompt='List test'").run();
+}
+console.log("Verified the read-only rejected answers list and its passcode rules.");
 console.log("Verified rejection review permissions, grouping, prompt isolation, aliases, live approval, restoration, practice and frozen scores.");
 // A bank edit reaches a previously opened round, including attempts made before this deployment.
 const testingJar=new Map<string,string>();

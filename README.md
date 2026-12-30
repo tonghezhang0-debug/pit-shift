@@ -10,6 +10,7 @@ Brownout is an independent pixel-art naming game for FLL, FTC, FRC and makers. P
 - **Match archive:** replay any match from the last 30 days.
 - **Replays:** after a match, **Replay this match** starts the same questions with a fresh score. Set `REPLAY_ENABLED` to `false` in `lib/game.ts` to turn it off.
 - **Practice field:** a single-prompt sandbox.
+- **Questions API:** `GET /api/questions` returns today's five prompts and categories as JSON (`{ day, count, questions: [{ slot, prompt, category }] }`). Answers are included only when the developer passcode is sent as `Authorization: Bearer <passcode>`. See [API.md](API.md) for every endpoint.
 - **Developer desk** (`/developer`): a passcode-protected editor for writing and publishing questions.
 
 ## Requirements

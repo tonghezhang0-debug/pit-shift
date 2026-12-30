@@ -32,15 +32,26 @@ export interface SignInResult {
  cookie?: string;
 }
 
-export async function signIn(req: Request, env: { DB?: D1Database; PIT_DEVELOPER_PASSCODE?: string }, passcode: unknown): Promise<SignInResult> {
+type PasscodeEnv = { DB?: D1Database; PIT_DEVELOPER_PASSCODE?: string };
+
+// Checks a passcode with the per-address throttle (10 tries per 10 minutes) and a constant-time comparison.
+// A correct passcode clears this address's attempt count, so a valid caller never locks itself out.
+export async function checkPasscode(req: Request, env: PasscodeEnv, passcode: unknown): Promise<{ status: number; error?: string }> {
  if(!env.PIT_DEVELOPER_PASSCODE)return {status:503,error:"Developer sign-in is temporarily unavailable."};
  const now=Date.now(),bucket=Math.floor(now/600000),addr=req.headers.get("cf-connecting-ip")||"local";
  const id=await hash("attempt:"+bucket+":"+addr),db=env.DB!;
  const attempt=await db.prepare("INSERT INTO developer_attempts(id,count,expires) VALUES(?,1,?) ON CONFLICT(id) DO UPDATE SET count=count+1 RETURNING count").bind(id,(bucket+1)*600000).first<{count:number}>();
  if((attempt?.count??0)>10)return {status:429,error:"Too many attempts. Try again in ten minutes."};
  if(typeof passcode!=="string"||passcode.length>160||!(await equal(passcode,env.PIT_DEVELOPER_PASSCODE)))return {status:403,error:"That passcode didn’t match. Try again."};
- const token=crypto.randomUUID(),ttl=4*60*60;
- await db.batch([db.prepare("DELETE FROM developer_sessions WHERE expires<=?").bind(now),db.prepare("DELETE FROM developer_attempts WHERE expires<=? OR id=?").bind(now,id),db.prepare("INSERT INTO developer_sessions(id,expires) VALUES(?,?)").bind(await hash(token),now+ttl*1000)]);
+ await db.prepare("DELETE FROM developer_attempts WHERE expires<=? OR id=?").bind(now,id).run();
+ return {status:200};
+}
+
+export async function signIn(req: Request, env: PasscodeEnv, passcode: unknown): Promise<SignInResult> {
+ const check=await checkPasscode(req,env,passcode);
+ if(check.error)return check;
+ const db=env.DB!,now=Date.now(),token=crypto.randomUUID(),ttl=4*60*60;
+ await db.batch([db.prepare("DELETE FROM developer_sessions WHERE expires<=?").bind(now),db.prepare("INSERT INTO developer_sessions(id,expires) VALUES(?,?)").bind(await hash(token),now+ttl*1000)]);
  return {status:200,cookie:cookie(req,"pit_developer",token,ttl)};
 }
 

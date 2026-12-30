@@ -44,3 +44,6 @@ yarn-error.log*
 
 # OS metadata
 .DS_Store
+
+# Local reels tool, not part of this repo
+/reels-generator/
